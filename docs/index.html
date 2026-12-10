@@ -213,6 +213,24 @@
           document.getElementById('repoTitle').textContent = repo.full_name;
           document.getElementById('repoMeta').textContent = `★ ${repo.stargazers_count} • Forks: ${repo.forks_count} • Language: ${repo.language || 'Mixed'} • ${paths.length} tracked files`;
 
+          const badgePreviewEl = document.getElementById('badgePreview');
+          const badgeUrl = `https://img.shields.io/badge/RepoPulse-${encodeURIComponent(grade + ' (' + overall + '/100)')}-${color.replace('#', '')}?style=for-the-badge`;
+          const badgeImg = document.createElement('img');
+          badgeImg.src = badgeUrl;
+          badgeImg.alt = `RepoPulse ${grade}`;
+          badgeImg.style.verticalAlign = 'middle';
+          const copyBtn = document.createElement('button');
+          copyBtn.textContent = 'Copy Badge Markdown';
+          copyBtn.style.marginLeft = '10px';
+          copyBtn.style.padding = '6px 12px';
+          copyBtn.style.fontSize = '0.78rem';
+          copyBtn.onclick = () => {
+            navigator.clipboard.writeText(`[![RepoPulse](${badgeUrl})](https://am-mirzanejad.github.io/RepoPulse/)`);
+            copyBtn.textContent = 'Copied!';
+            setTimeout(() => (copyBtn.textContent = 'Copy Badge Markdown'), 1800);
+          };
+          badgePreviewEl.replaceChildren(badgeImg, copyBtn);
+
           const circ = 2 * Math.PI * 52;
           const arc = document.getElementById('gaugeArc');
           arc.setAttribute('stroke', color);
