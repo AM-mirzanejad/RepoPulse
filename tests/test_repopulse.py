@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from repopulse.cli import main as cli_main  # noqa: E402
 from repopulse.complexity import analyze_python_ast  # noqa: E402
 from repopulse.deps import audit_dependencies  # noqa: E402
+from repopulse.openssf import audit_workflow_file, is_binary_artifact  # noqa: E402
 from repopulse.pr_review import COMMENT_MARKER, analyze_diff_text, render_pr_markdown, run_pr_review  # noqa: E402
 from repopulse.reporters import render_badge_svg, render_html, render_json, render_markdown, render_sarif  # noqa: E402
 from repopulse.scanner import scan_repository  # noqa: E402
@@ -24,9 +25,10 @@ class TestRepoPulse(unittest.TestCase):
             (root / ".gitignore").write_text(".env\n__pycache__/\n", encoding="utf-8")
             (root / "README.md").write_text("# Demo\n", encoding="utf-8")
             (root / "LICENSE").write_text("MIT", encoding="utf-8")
+            (root / "SECURITY.md").write_text("# Security", encoding="utf-8")
             (root / "CONTRIBUTING.md").write_text("# Contribute", encoding="utf-8")
             (root / ".github" / "workflows").mkdir(parents=True)
-            (root / ".github" / "workflows" / "ci.yml").write_text("name: CI\n", encoding="utf-8")
+            (root / ".github" / "workflows" / "ci.yml").write_text("name: CI\npermissions:\n  contents: read\n", encoding="utf-8")
             (root / ".github" / "ISSUE_TEMPLATE").mkdir(parents=True)
             (root / ".github" / "ISSUE_TEMPLATE" / "bug.yml").write_text("name: Bug\n", encoding="utf-8")
             (root / ".github" / "PULL_REQUEST_TEMPLATE.md").write_text("## PR\n", encoding="utf-8")
@@ -155,6 +157,27 @@ diff --git a/src/main.ts b/src/main.ts
             md = run_pr_review("main", "HEAD", root)
             self.assertIn("os.system", md)
             self.assertIn("HIGH", md)
+
+    def test_openssf_workflow_security_and_binary_artifacts(self) -> None:
+        bad_wf = """name: Bad
+on: pull_request_target
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@main
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - run: echo "${{ github.event.pull_request.title }}"
+"""
+        findings = audit_workflow_file(".github/workflows/bad.yml", bad_wf)
+        msgs = " ".join(f.message for f in findings)
+        self.assertIn("Token-Permissions", msgs)
+        self.assertIn("Pwn-Request", msgs)
+        self.assertIn("Script Injection", msgs)
+        self.assertIn("tracks mutable branch", msgs)
+        self.assertTrue(is_binary_artifact("bin/tool.exe"))
+        self.assertFalse(is_binary_artifact("src/app.py"))
 
 
 if __name__ == "__main__":

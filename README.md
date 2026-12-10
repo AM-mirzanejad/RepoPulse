@@ -102,6 +102,7 @@ jobs:
 ## 🧩 Architecture
 
 - `src/repopulse/scanner.py` — 5-pillar orchestrator, line-accurate security & entropy scanner, `.repopulse.json` loader
+- `src/repopulse/openssf.py` — OpenSSF Scorecard & Repolinter-inspired CI workflow (`Token-Permissions`, `Pwn-Request`, `Script Injection`, `Pinned-Dependencies`) & binary artifact checks
 - `src/repopulse/complexity.py` — Python `ast` cyclomatic complexity, nesting depth, silent `except` & TS/JS analyzer
 - `src/repopulse/deps.py` — `package.json`, `requirements*.txt`, `pyproject.toml`, lockfile & `.env` supply-chain auditor
 - `src/repopulse/git_stats.py` — 90-day commit velocity, Bus Factor, code churn hotspots & Conventional Commits

@@ -13,6 +13,7 @@ from pathlib import Path
 from .complexity import ComplexityHotspot, analyze_python_ast, analyze_ts_js
 from .deps import DependencyReport, audit_dependencies
 from .git_stats import GitTelemetry, analyze_git_history
+from .openssf import audit_workflow_file, is_binary_artifact
 
 IGNORE_DIRS = {
     ".git", "node_modules", ".venv", "venv", "__pycache__",
@@ -147,6 +148,7 @@ def scan_repository(
     has_contributing = False
     has_issue_template = False
     has_pr_template = False
+    has_security_policy = False
 
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [d for d in dirnames if d not in IGNORE_DIRS]
@@ -170,9 +172,21 @@ def scan_repository(
                 has_issue_template = True
             elif low_rel == ".github/pull_request_template.md":
                 has_pr_template = True
+            elif low_rel in ("security.md", ".github/security.md"):
+                has_security_policy = True
+
+            if is_binary_artifact(rel):
+                security_score -= 10
+                report.findings.append(
+                    Finding("MEDIUM", "Security", rel, "Compiled binary artifact tracked in repository (OpenSSF Binary-Artifacts).")
+                )
 
             if low_rel.startswith(".github/workflows/") and low_rel.endswith((".yml", ".yaml")):
                 report.workflow_files += 1
+                wf_text = fpath.read_text(encoding="utf-8", errors="ignore")
+                for wf in audit_workflow_file(rel, wf_text):
+                    security_score -= wf.penalty
+                    report.findings.append(Finding(wf.severity, "Security", wf.file, wf.message, line=wf.line))
 
             size_kb = fpath.stat().st_size // 1024
             if size_kb > 500 and not low_rel.endswith((".pdf", ".png", ".jpg", ".gif", ".docx", ".ttf", ".otf", ".woff", ".woff2", ".svg", ".ico")):
@@ -286,6 +300,11 @@ def scan_repository(
         report.findings.append(Finding("LOW", "Dependencies", pfile, f"Unpinned dependency `{dep}`."))
     if deps.total_deps > 0 and not deps.has_lockfile:
         report.findings.append(Finding("MEDIUM", "Dependencies", "lockfile", "No lockfile (`package-lock.json`/`poetry.lock`/`uv.lock`) found."))
+
+    if has_security_policy:
+        security_score = min(100, security_score + 0)
+    elif report.total_files > 0:
+        report.findings.append(Finding("LOW", "Docs & Community", "SECURITY.md", "Add `SECURITY.md` vulnerability disclosure policy (OpenSSF Security-Policy)."))
 
     # Git history & bus factor
     report.git_telemetry = analyze_git_history(root)
