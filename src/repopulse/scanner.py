@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import fnmatch
+import json
 import os
 import re
 from dataclasses import dataclass, field
@@ -92,8 +94,25 @@ def is_test_file(rel_path: str) -> bool:
     )
 
 
+def load_config(root: Path) -> dict:
+    cfg_path = root / ".repopulse.json"
+    if cfg_path.is_file():
+        try:
+            return json.loads(cfg_path.read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+    return {}
+
+
+def is_ignored(rel_path: str, ignore_patterns: list[str]) -> bool:
+    return any(fnmatch.fnmatch(rel_path, pat) for pat in ignore_patterns)
+
+
 def scan_repository(root: Path) -> AuditReport:
     root = root.resolve()
+    cfg = load_config(root)
+    ignore_patterns: list[str] = list(cfg.get("ignore_paths") or [])
+    disabled_rules: set[str] = {str(r).lower() for r in (cfg.get("disable_rules") or [])}
     report = AuditReport(repo_name=root.name)
 
     security_score = 100
@@ -112,6 +131,8 @@ def scan_repository(root: Path) -> AuditReport:
         for fname in filenames:
             fpath = Path(dirpath) / fname
             rel = fpath.relative_to(root).as_posix()
+            if ignore_patterns and is_ignored(rel, ignore_patterns):
+                continue
             report.total_files += 1
 
             low_rel = rel.lower()
@@ -160,19 +181,21 @@ def scan_repository(root: Path) -> AuditReport:
             if rel.endswith(("scanner.py", "pr_review.py")) or is_test_file(rel) or ext == ".md":
                 continue
 
-            for label, pat in SECRET_PATTERNS:
-                if pat.search(text):
-                    security_score -= 35
-                    report.findings.append(
-                        Finding("HIGH", "Security", rel, f"Potential hardcoded {label} detected.")
-                    )
+            if "secrets" not in disabled_rules:
+                for label, pat in SECRET_PATTERNS:
+                    if pat.search(text):
+                        security_score -= 35
+                        report.findings.append(
+                            Finding("HIGH", "Security", rel, f"Potential hardcoded {label} detected.")
+                        )
 
-            for label, pat in UNSAFE_PATTERNS:
-                if pat.search(text):
-                    security_score -= 10
-                    report.findings.append(
-                        Finding("MEDIUM", "Security", rel, f"Unsafe pattern `{label}` found.")
-                    )
+            if "unsafe" not in disabled_rules:
+                for label, pat in UNSAFE_PATTERNS:
+                    if pat.search(text):
+                        security_score -= 10
+                        report.findings.append(
+                            Finding("MEDIUM", "Security", rel, f"Unsafe pattern `{label}` found.")
+                        )
 
             if ext in (".ts", ".tsx", ".js", ".jsx") and DEBUG_PATTERN.search(text):
                 hygiene_score -= 4

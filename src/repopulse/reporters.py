@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import html
 import json
+import os
 from dataclasses import asdict
+from pathlib import Path
 
 from .scanner import AuditReport
 
@@ -55,6 +57,52 @@ def render_markdown(report: AuditReport) -> str:
 
 def render_json(report: AuditReport) -> str:
     return json.dumps(asdict(report), indent=2, ensure_ascii=False) + "\n"
+
+
+def render_sarif(report: AuditReport) -> str:
+    """Render findings as SARIF 2.1.0 for GitHub Code Scanning integration."""
+    level_map = {"HIGH": "error", "MEDIUM": "warning", "LOW": "note"}
+    results = []
+    for f in report.findings:
+        results.append(
+            {
+                "ruleId": f"repopulse/{f.category.lower().replace(' & ', '-').replace(' ', '-')}",
+                "level": level_map.get(f.severity, "note"),
+                "message": {"text": f.message},
+                "locations": [
+                    {
+                        "physicalLocation": {
+                            "artifactLocation": {"uri": f.file},
+                            "region": {"startLine": 1},
+                        }
+                    }
+                ],
+            }
+        )
+    sarif = {
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {
+                    "driver": {
+                        "name": "RepoPulse",
+                        "informationUri": "https://github.com/AM-mirzanejad/RepoPulse",
+                        "version": "1.0.0",
+                    }
+                },
+                "results": results,
+            }
+        ],
+    }
+    return json.dumps(sarif, indent=2, ensure_ascii=False) + "\n"
+
+
+def write_step_summary(markdown: str) -> None:
+    summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "")
+    if summary_path:
+        with Path(summary_path).open("a", encoding="utf-8") as fp:
+            fp.write(markdown + "\n")
 
 
 def render_badge_svg(report: AuditReport) -> str:

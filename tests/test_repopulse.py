@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from repopulse.cli import main as cli_main  # noqa: E402
 from repopulse.pr_review import COMMENT_MARKER, analyze_diff_text, render_pr_markdown  # noqa: E402
-from repopulse.reporters import render_badge_svg, render_html, render_json, render_markdown  # noqa: E402
+from repopulse.reporters import render_badge_svg, render_html, render_json, render_markdown, render_sarif  # noqa: E402
 from repopulse.scanner import scan_repository  # noqa: E402
 
 
@@ -76,6 +76,21 @@ class TestRepoPulse(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertTrue(out_html.is_file())
             self.assertTrue(out_badge.is_file())
+
+    def test_sarif_and_repopulse_config_ignore(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".repopulse.json").write_text(
+                json.dumps({"ignore_paths": ["vendor/*"], "disable_rules": []}),
+                encoding="utf-8",
+            )
+            (root / "vendor").mkdir()
+            (root / "vendor" / "leak.py").write_text('KEY = "AIzaSyD-12345678901234567890123456789012345"', encoding="utf-8")
+            report = scan_repository(root)
+            self.assertEqual(report.pillar_scores["Security"], 100)
+            sarif = json.loads(render_sarif(report))
+            self.assertEqual(sarif["version"], "2.1.0")
+            self.assertEqual(sarif["runs"][0]["tool"]["driver"]["name"], "RepoPulse")
 
 
 if __name__ == "__main__":
