@@ -1,4 +1,4 @@
-"""Reporters for RepoPulse: Markdown, JSON, SVG Health Badge, and Interactive HTML Dashboard."""
+"""Reporters for RepoPulse: Markdown, JSON, SARIF 2.1.0, SVG Badge, and Interactive HTML Dashboard."""
 
 from __future__ import annotations
 
@@ -22,31 +22,47 @@ def grade_color(score: int) -> str:
 
 
 def render_markdown(report: AuditReport) -> str:
-    pillars = "\n".join(
-        f"| **{name}** | **{score}/100** |"
-        for name, score in report.pillar_scores.items()
+    pillars = "\n".join(f"| **{name}** | **{score}/100** |" for name, score in report.pillar_scores.items())
+    hotspots = (
+        "\n".join(
+            f"| `{h.file}:{h.line}` | `{h.symbol}()` | **{h.cyclomatic}** | {h.loc} |"
+            for h in report.complexity_hotspots[:5]
+        )
+        if report.complexity_hotspots
+        else "| — | — | — | — |"
     )
     findings_lines = (
         "\n".join(
-            f"- **[{f.severity}]** `{f.category}` (`{f.file}`): {f.message}"
+            f"- **[{f.severity}]** `{f.category}` (`{f.file}:{f.line}`): {f.message}"
             for f in report.findings[:25]
         )
         if report.findings
         else "- ✅ Zero issues detected! Repository is in top shape."
     )
     langs = ", ".join(f"`{k}` ({v})" for k, v in sorted(report.languages.items(), key=lambda x: -x[1])) or "None"
+    git_line = (
+        f"• **90d Commits:** `{report.git_telemetry.commits_90d}` • **Bus Factor:** `{report.git_telemetry.bus_factor}` • **Conventional Commits:** `{report.git_telemetry.conventional_pct}%`"
+        if report.git_telemetry.is_git_repo
+        else ""
+    )
+
     return "\n".join(
         [
             f"# 🩺 RepoPulse Audit Report — `{report.repo_name}`",
             "",
             f"**Overall Health Score:** **{report.overall_score}/100** (Grade **{report.grade}**)",
-            f"**Files:** `{report.total_files}` • **LOC:** `{report.total_loc}` • **Tests:** `{report.test_files}` • **Workflows:** `{report.workflow_files}`",
+            f"**Files:** `{report.total_files}` • **LOC:** `{report.total_loc}` • **Tests:** `{report.test_files}` • **Workflows:** `{report.workflow_files}` {git_line}",
             f"**Languages:** {langs}",
             "",
-            "## Pillar Breakdown",
+            "## 5-Pillar Breakdown",
             "| Pillar | Score |",
             "| :--- | :---: |",
             pillars,
+            "",
+            "## Top Complexity Hotspots",
+            "| Location | Function | Cyclomatic | LOC |",
+            "| :--- | :--- | :---: | :---: |",
+            hotspots,
             "",
             "## Findings",
             findings_lines,
@@ -73,7 +89,7 @@ def render_sarif(report: AuditReport) -> str:
                     {
                         "physicalLocation": {
                             "artifactLocation": {"uri": f.file},
-                            "region": {"startLine": 1},
+                            "region": {"startLine": max(1, f.line)},
                         }
                     }
                 ],
@@ -88,7 +104,7 @@ def render_sarif(report: AuditReport) -> str:
                     "driver": {
                         "name": "RepoPulse",
                         "informationUri": "https://github.com/AM-mirzanejad/RepoPulse",
-                        "version": "1.0.0",
+                        "version": "1.1.0",
                     }
                 },
                 "results": results,
@@ -140,8 +156,13 @@ def render_html(report: AuditReport) -> str:
         for name, score in report.pillar_scores.items()
     )
 
-    rows = "\n".join(
-        f'<tr><td><span class="sev {f.severity.lower()}">{f.severity}</span></td><td>{html.escape(f.category)}</td><td><code>{html.escape(f.file)}</code></td><td>{html.escape(f.message)}</td></tr>'
+    hotspot_rows = "\n".join(
+        f'<tr><td><code>{html.escape(h.file)}:{h.line}</code></td><td><code>{html.escape(h.symbol)}()</code></td><td><b>{h.cyclomatic}</b></td><td>{h.loc}</td></tr>'
+        for h in report.complexity_hotspots[:8]
+    ) or '<tr><td colspan="4" style="text-align:center;color:#94A3B8;">No function complexity hotspots recorded.</td></tr>'
+
+    finding_rows = "\n".join(
+        f'<tr><td><span class="sev {f.severity.lower()}">{f.severity}</span></td><td>{html.escape(f.category)}</td><td><code>{html.escape(f.file)}:{f.line}</code></td><td>{html.escape(f.message)}</td></tr>'
         for f in report.findings
     ) or '<tr><td colspan="4" style="text-align:center;color:#34d399;">✅ Zero issues found!</td></tr>'
 
@@ -153,18 +174,19 @@ def render_html(report: AuditReport) -> str:
   <title>RepoPulse Report — {html.escape(report.repo_name)}</title>
   <style>
     body {{ margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:#050D1A; color:#F8FAFC; }}
-    .wrap {{ max-width:1020px; margin:0 auto; padding:32px 20px; }}
+    .wrap {{ max-width:1060px; margin:0 auto; padding:32px 20px; }}
     .hero {{ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:24px; background:linear-gradient(135deg,#081428,#0F294A); border:1px solid #1E3A8A; border-radius:20px; padding:28px; }}
     .meta {{ color:#94A3B8; font-size:0.95rem; margin-top:6px; }}
-    .pillars {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:14px; margin:22px 0; }}
+    .pillars {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:14px; margin:22px 0; }}
     .pillar {{ background:#0B1C36; border:1px solid #1E3A8A; border-radius:14px; padding:16px; }}
     .p-head {{ display:flex; justify-content:space-between; margin-bottom:10px; font-size:0.9rem; }}
     .bar {{ height:8px; border-radius:999px; background:#1E293B; overflow:hidden; }}
     .fill {{ height:100%; border-radius:999px; }}
+    h2 {{ margin:26px 0 12px; font-size:1.15rem; }}
     table {{ width:100%; border-collapse:collapse; background:#0B1C36; border:1px solid #1E3A8A; border-radius:14px; overflow:hidden; }}
-    th, td {{ padding:12px 14px; border-bottom:1px solid #1E3A8A; text-align:left; font-size:0.88rem; }}
-    th {{ background:#0F294A; color:#94A3B8; font-size:0.78rem; text-transform:uppercase; }}
-    .sev {{ padding:3px 8px; border-radius:999px; font-size:0.75rem; font-weight:700; }}
+    th, td {{ padding:11px 14px; border-bottom:1px solid #1E3A8A; text-align:left; font-size:0.86rem; }}
+    th {{ background:#0F294A; color:#94A3B8; font-size:0.75rem; text-transform:uppercase; }}
+    .sev {{ padding:3px 8px; border-radius:999px; font-size:0.74rem; font-weight:700; }}
     .sev.high {{ background:rgba(239,68,68,.2); color:#F87171; }}
     .sev.medium {{ background:rgba(245,158,11,.2); color:#FBBF24; }}
     .sev.low {{ background:rgba(56,189,248,.2); color:#38BDF8; }}
@@ -175,7 +197,7 @@ def render_html(report: AuditReport) -> str:
     <div class="hero">
       <div>
         <h1 style="margin:0;">🩺 RepoPulse — {html.escape(report.repo_name)}</h1>
-        <p class="meta">{report.total_files} files • {report.total_loc} lines of code • {report.test_files} test files • {report.workflow_files} CI workflows</p>
+        <p class="meta">{report.total_files} files • {report.total_loc} LOC • {report.test_files} tests • {report.workflow_files} CI workflows • Bus Factor: {report.git_telemetry.bus_factor}</p>
       </div>
       <svg width="130" height="130" viewBox="0 0 130 130">
         <circle cx="65" cy="65" r="52" stroke="#1E293B" stroke-width="10" fill="none"/>
@@ -185,9 +207,15 @@ def render_html(report: AuditReport) -> str:
       </svg>
     </div>
     <div class="pillars">{pillar_cards}</div>
+    <h2>🔥 Top Complexity Hotspots</h2>
     <table>
-      <thead><tr><th>Severity</th><th>Category</th><th>File</th><th>Details</th></tr></thead>
-      <tbody>{rows}</tbody>
+      <thead><tr><th>Location</th><th>Function</th><th>Cyclomatic</th><th>LOC</th></tr></thead>
+      <tbody>{hotspot_rows}</tbody>
+    </table>
+    <h2>📋 Findings</h2>
+    <table>
+      <thead><tr><th>Severity</th><th>Category</th><th>Location</th><th>Details</th></tr></thead>
+      <tbody>{finding_rows}</tbody>
     </table>
   </div>
 </body>
