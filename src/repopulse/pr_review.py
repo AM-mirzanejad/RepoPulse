@@ -113,7 +113,7 @@ def analyze_diff_text(diff_text: str, repo_root: Path | None = None) -> DiffRepo
             loc_tag = f"`{current_file}:{current_line}`"
             current_line += 1
 
-            if current_file.endswith(("scanner.py", "pr_review.py")) or is_test_file(current_file) or current_file.endswith(".md"):
+            if current_file.endswith(("scanner.py", "pr_review.py")) or is_test_file(current_file) or current_file.endswith(".md") or "repopulse-ignore" in content:
                 continue
 
             for label, pat in SECRET_PATTERNS:
@@ -238,14 +238,16 @@ def post_sticky_pr_comment(markdown: str) -> None:
 
 
 def run_pr_review(base_ref: str, head_ref: str, repo_root: Path, post_comment: bool = False) -> str:
-    proc = subprocess.run(
+    diff_text = ""
+    for cmd in (
         ["git", "diff", "--unified=0", f"{base_ref}...{head_ref}"],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    diff_text = proc.stdout if proc.returncode == 0 else ""
+        ["git", "diff", "--unified=0", base_ref, head_ref],
+        ["git", "show", "--unified=0", "--format=", head_ref],
+    ):
+        proc = subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True, check=False)
+        if proc.returncode == 0 and proc.stdout.strip():
+            diff_text = proc.stdout
+            break
     report = analyze_diff_text(diff_text, repo_root)
     md = render_pr_markdown(report, base_ref, head_ref)
     if post_comment:

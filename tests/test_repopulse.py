@@ -1,6 +1,7 @@
 """Comprehensive unit tests for RepoPulse AST complexity, dependencies, git telemetry, PR reviewer, and reporters."""
 
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -11,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from repopulse.cli import main as cli_main  # noqa: E402
 from repopulse.complexity import analyze_python_ast  # noqa: E402
 from repopulse.deps import audit_dependencies  # noqa: E402
-from repopulse.pr_review import COMMENT_MARKER, analyze_diff_text, render_pr_markdown  # noqa: E402
+from repopulse.pr_review import COMMENT_MARKER, analyze_diff_text, render_pr_markdown, run_pr_review  # noqa: E402
 from repopulse.reporters import render_badge_svg, render_html, render_json, render_markdown, render_sarif  # noqa: E402
 from repopulse.scanner import scan_repository  # noqa: E402
 
@@ -118,6 +119,42 @@ diff --git a/src/main.ts b/src/main.ts
             self.assertEqual(rc, 0)
             self.assertTrue(out_html.is_file())
             self.assertTrue(out_badge.is_file())
+
+    def test_inline_suppression_empty_repo_and_fail_under(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            empty_report = scan_repository(root)
+            self.assertEqual(empty_report.total_files, 0)
+            self.assertLess(empty_report.overall_score, 70)
+
+            rc_fail = cli_main(["audit", str(root), "--fail-under", "80"])
+            self.assertEqual(rc_fail, 1)
+
+            (root / "safe.py").write_text("x = eval('1+1')  # repopulse-ignore\n", encoding="utf-8")
+            suppressed = scan_repository(root)
+            self.assertFalse(any("eval()" in f.message for f in suppressed.findings))
+
+            high_only = scan_repository(root, min_severity="HIGH")
+            self.assertTrue(all(f.severity == "HIGH" for f in high_only.findings))
+
+    def test_real_git_branch_pr_review(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-b", "main"], cwd=root, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=root, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=root, check=True, capture_output=True)
+            (root / "app.py").write_text("print('hi')\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=root, check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=root, check=True, capture_output=True)
+
+            subprocess.run(["git", "checkout", "-b", "feat/risk"], cwd=root, check=True, capture_output=True)
+            (root / "app.py").write_text("import os\nos.system('ls')\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=root, check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "feat: run ls"], cwd=root, check=True, capture_output=True)
+
+            md = run_pr_review("main", "HEAD", root)
+            self.assertIn("os.system", md)
+            self.assertIn("HIGH", md)
 
 
 if __name__ == "__main__":

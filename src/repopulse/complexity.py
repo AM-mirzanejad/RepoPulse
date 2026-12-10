@@ -6,6 +6,10 @@ import ast
 import re
 from dataclasses import dataclass
 
+BRANCH_NODES = (
+    ast.If, ast.For, ast.AsyncFor, ast.While, ast.With, ast.AsyncWith, ast.IfExp, ast.ExceptHandler
+)
+
 
 @dataclass
 class ComplexityHotspot:
@@ -25,6 +29,21 @@ class ComplexityResult:
     avg_complexity: float = 1.0
 
 
+def _is_silent_except(node: ast.ExceptHandler) -> bool:
+    is_broad = node.type is None or (isinstance(node.type, ast.Name) and node.type.id == "Exception")
+    return is_broad and len(node.body) == 1 and isinstance(node.body[0], ast.Pass)
+
+
+def _node_branch_delta(node: ast.AST) -> int:
+    if isinstance(node, BRANCH_NODES):
+        return 1
+    if isinstance(node, ast.BoolOp):
+        return max(0, len(node.values) - 1)
+    if isinstance(node, ast.comprehension):
+        return 1 + len(node.ifs)
+    return 0
+
+
 class _FunctionVisitor(ast.NodeVisitor):
     def __init__(self, file_path: str) -> None:
         self.file_path = file_path
@@ -34,40 +53,28 @@ class _FunctionVisitor(ast.NodeVisitor):
     def _measure_fn(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         complexity = 1
         max_depth = 0
+        stack: list[tuple[ast.AST, int]] = [(stmt, 0) for stmt in node.body]
 
-        def walk(n: ast.AST, depth: int) -> None:
-            nonlocal complexity, max_depth
+        while stack:
+            cur, depth = stack.pop()
             max_depth = max(max_depth, depth)
-            if isinstance(n, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.With, ast.AsyncWith, ast.IfExp)):
-                complexity += 1
-                depth += 1
-            elif isinstance(n, ast.ExceptHandler):
-                complexity += 1
-                if (n.type is None or (isinstance(n.type, ast.Name) and n.type.id == "Exception")) and len(n.body) == 1 and isinstance(n.body[0], ast.Pass):
-                    self.silent_excepts.append((self.file_path, n.lineno))
-                depth += 1
-            elif isinstance(n, ast.BoolOp):
-                complexity += max(0, len(n.values) - 1)
-            elif isinstance(n, ast.comprehension):
-                complexity += 1 + len(n.ifs)
+            complexity += _node_branch_delta(cur)
+            if isinstance(cur, ast.ExceptHandler) and _is_silent_except(cur):
+                self.silent_excepts.append((self.file_path, cur.lineno))
 
-            for child in ast.iter_child_nodes(n):
-                if child is not node and isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                    continue
-                walk(child, depth)
-
-        for stmt in node.body:
-            walk(stmt, 0)
+            next_depth = depth + 1 if isinstance(cur, BRANCH_NODES) else depth
+            for child in ast.iter_child_nodes(cur):
+                if not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    stack.append((child, next_depth))
 
         end_line = getattr(node, "end_lineno", node.lineno) or node.lineno
-        loc = max(1, end_line - node.lineno + 1)
         self.hotspots.append(
             ComplexityHotspot(
                 file=self.file_path,
                 symbol=node.name,
                 line=node.lineno,
                 cyclomatic=complexity,
-                loc=loc,
+                loc=max(1, end_line - node.lineno + 1),
                 max_nesting=max_depth,
             )
         )

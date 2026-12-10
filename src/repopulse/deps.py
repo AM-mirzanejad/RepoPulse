@@ -29,57 +29,65 @@ LOCKFILES = {
 }
 
 
+def _check_env_protection(root: Path, low_map: dict[str, str], report: DependencyReport) -> None:
+    report.has_gitignore = ".gitignore" in low_map
+    if ".env" not in low_map:
+        return
+    if not report.has_gitignore:
+        report.env_protected = False
+        report.score -= 30
+        return
+    gi_text = (root / low_map[".gitignore"]).read_text(encoding="utf-8", errors="ignore")
+    if ".env" not in gi_text:
+        report.env_protected = False
+        report.score -= 25
+
+
+def _audit_package_json(root: Path, rel_path: str, report: DependencyReport) -> None:
+    report.package_managers.append("npm/node")
+    try:
+        data = json.loads((root / rel_path).read_text(encoding="utf-8"))
+    except Exception:
+        return
+    for sec in ("dependencies", "devDependencies"):
+        deps = data.get(sec)
+        if not isinstance(deps, dict):
+            continue
+        for name, ver in deps.items():
+            report.total_deps += 1
+            v = str(ver).strip()
+            if v in ("*", "latest", "") or v.startswith(">"):
+                report.unpinned_deps.append((rel_path, f"{name}@{v or 'empty'}"))
+
+
+def _audit_requirements_txt(root: Path, rel_path: str, report: DependencyReport) -> None:
+    report.package_managers.append("pip")
+    for line in (root / rel_path).read_text(encoding="utf-8", errors="ignore").splitlines():
+        clean = line.strip()
+        if not clean or clean.startswith(("#", "-")):
+            continue
+        report.total_deps += 1
+        if not any(op in clean for op in ("==", ">=", "~=", "<=")):
+            report.unpinned_deps.append((rel_path, clean))
+
+
 def audit_dependencies(root: Path, rel_paths: set[str]) -> DependencyReport:
     report = DependencyReport()
     low_map = {p.lower(): p for p in rel_paths}
-
     report.has_lockfile = any(Path(p).name in LOCKFILES for p in rel_paths)
-    report.has_gitignore = ".gitignore" in low_map
+    _check_env_protection(root, low_map, report)
 
-    if report.has_gitignore:
-        gi_text = (root / low_map[".gitignore"]).read_text(encoding="utf-8", errors="ignore")
-        if ".env" in low_map and ".env" not in gi_text:
-            report.env_protected = False
-            report.score -= 25
-    elif ".env" in low_map:
-        report.env_protected = False
-        report.score -= 30
+    for p in rel_paths:
+        name = Path(p).name
+        if name == "package.json":
+            _audit_package_json(root, p, report)
+        elif re.match(r"^requirements.*\.txt$", name):
+            _audit_requirements_txt(root, p, report)
 
-    # Check package.json
-    pkg_paths = [p for p in rel_paths if Path(p).name == "package.json"]
-    for p in pkg_paths:
-        report.package_managers.append("npm/node")
-        try:
-            data = json.loads((root / p).read_text(encoding="utf-8"))
-        except Exception:
-            continue
-        for sec in ("dependencies", "devDependencies"):
-            deps = data.get(sec) or {}
-            if isinstance(deps, dict):
-                for name, ver in deps.items():
-                    report.total_deps += 1
-                    v = str(ver).strip()
-                    if v in ("*", "latest", "") or v.startswith(">"):
-                        report.unpinned_deps.append((p, f"{name}@{v or 'empty'}"))
-
-    # Check requirements*.txt
-    req_paths = [p for p in rel_paths if re.match(r"^requirements.*\.txt$", Path(p).name)]
-    for p in req_paths:
-        report.package_managers.append("pip")
-        for line in (root / p).read_text(encoding="utf-8", errors="ignore").splitlines():
-            clean = line.strip()
-            if not clean or clean.startswith(("#", "-")):
-                continue
-            report.total_deps += 1
-            if not any(op in clean for op in ("==", ">=", "~=", "<=")):
-                report.unpinned_deps.append((p, clean))
-
-    # Check pyproject.toml
     if "pyproject.toml" in low_map:
         report.package_managers.append("pyproject")
 
     report.package_managers = list(dict.fromkeys(report.package_managers))
-
     if report.total_deps > 0 and not report.has_lockfile:
         report.score -= 15
     if report.unpinned_deps:

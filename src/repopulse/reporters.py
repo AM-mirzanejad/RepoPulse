@@ -213,10 +213,42 @@ def render_html(report: AuditReport) -> str:
       <tbody>{hotspot_rows}</tbody>
     </table>
     <h2>📋 Findings</h2>
-    <table>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+      <input id="fSearch" type="search" placeholder="Filter findings by file or message..." style="flex:1 1 220px;background:#0B1C36;border:1px solid #1E3A8A;color:#F8FAFC;padding:8px 12px;border-radius:8px;outline:none;" />
+      <button class="fBtn" data-sev="ALL" style="background:#0EA5E9;color:#04101E;border:none;padding:8px 12px;border-radius:8px;font-weight:700;cursor:pointer;">All</button>
+      <button class="fBtn" data-sev="HIGH" style="background:#0B1C36;color:#F87171;border:1px solid #1E3A8A;padding:8px 12px;border-radius:8px;font-weight:700;cursor:pointer;">HIGH</button>
+      <button class="fBtn" data-sev="MEDIUM" style="background:#0B1C36;color:#FBBF24;border:1px solid #1E3A8A;padding:8px 12px;border-radius:8px;font-weight:700;cursor:pointer;">MEDIUM</button>
+      <button class="fBtn" data-sev="LOW" style="background:#0B1C36;color:#38BDF8;border:1px solid #1E3A8A;padding:8px 12px;border-radius:8px;font-weight:700;cursor:pointer;">LOW</button>
+    </div>
+    <table id="fTable">
       <thead><tr><th>Severity</th><th>Category</th><th>Location</th><th>Details</th></tr></thead>
       <tbody>{finding_rows}</tbody>
     </table>
   </div>
+  <script>
+    (function() {{
+      let activeSev = 'ALL';
+      const searchEl = document.getElementById('fSearch');
+      const rows = Array.from(document.querySelectorAll('#fTable tbody tr'));
+      function applyFilters() {{
+        const q = (searchEl.value || '').toLowerCase();
+        rows.forEach((tr) => {{
+          const sevEl = tr.querySelector('.sev');
+          if (!sevEl) return;
+          const sev = sevEl.textContent.trim();
+          const okSev = activeSev === 'ALL' || sev === activeSev;
+          const okText = !q || tr.textContent.toLowerCase().includes(q);
+          tr.style.display = (okSev && okText) ? '' : 'none';
+        }});
+      }}
+      searchEl.addEventListener('input', applyFilters);
+      document.querySelectorAll('.fBtn').forEach((btn) => {{
+        btn.addEventListener('click', () => {{
+          activeSev = btn.dataset.sev;
+          applyFilters();
+        }});
+      }});
+    }})();
+  </script>
 </body>
 </html>'''

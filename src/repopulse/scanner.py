@@ -123,10 +123,14 @@ def is_ignored(rel_path: str, ignore_patterns: list[str]) -> bool:
     return any(fnmatch.fnmatch(rel_path, pat) for pat in ignore_patterns)
 
 
-def scan_repository(root: Path) -> AuditReport:
+def scan_repository(
+    root: Path,
+    extra_ignores: list[str] | None = None,
+    min_severity: str = "LOW",
+) -> AuditReport:
     root = root.resolve()
     cfg = load_config(root)
-    ignore_patterns: list[str] = list(cfg.get("ignore_paths") or [])
+    ignore_patterns: list[str] = list(cfg.get("ignore_paths") or []) + list(extra_ignores or [])
     disabled_rules: set[str] = {str(r).lower() for r in (cfg.get("disable_rules") or [])}
     report = AuditReport(repo_name=root.name)
 
@@ -220,7 +224,7 @@ def scan_repository(root: Path) -> AuditReport:
 
             # Line-by-line security & hygiene scan
             for lineno, line_text in enumerate(lines, 1):
-                if "re.compile(" in line_text:
+                if "re.compile(" in line_text or "repopulse-ignore" in line_text:
                     continue
                 if "secrets" not in disabled_rules:
                     for label, pat in SECRET_PATTERNS:
@@ -342,6 +346,11 @@ def scan_repository(root: Path) -> AuditReport:
         + deps.score * 0.15
         + docs_score * 0.15
     )
+    sev_rank = {"LOW": 1, "MEDIUM": 2, "HIGH": 3}
+    min_rank = sev_rank.get(min_severity.upper(), 1)
+    if min_rank > 1:
+        report.findings = [f for f in report.findings if sev_rank.get(f.severity, 1) >= min_rank]
+
     report.overall_score = overall
     report.grade = compute_grade(overall)
     return report

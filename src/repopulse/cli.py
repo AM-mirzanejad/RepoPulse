@@ -31,6 +31,8 @@ def main(argv: list[str] | None = None) -> int:
     p_audit.add_argument("--format", choices=["markdown", "json", "html", "sarif"], default="markdown")
     p_audit.add_argument("--output", type=str, default="", help="Write report to a file")
     p_audit.add_argument("--badge", type=str, default="", help="Write SVG health badge to path")
+    p_audit.add_argument("--ignore", action="append", default=[], help="Glob pattern(s) to ignore")
+    p_audit.add_argument("--min-severity", choices=["LOW", "MEDIUM", "HIGH"], default="LOW", help="Minimum severity to include")
     p_audit.add_argument("--fail-under", type=int, default=0, help="Exit 1 if score is below threshold")
 
     # repopulse pr
@@ -43,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.command == "audit":
-        report = scan_repository(Path(args.path))
+        report = scan_repository(Path(args.path), extra_ignores=args.ignore, min_severity=args.min_severity)
         if args.format == "json":
             out = render_json(report)
         elif args.format == "html":
