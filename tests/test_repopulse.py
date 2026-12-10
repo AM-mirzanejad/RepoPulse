@@ -1,0 +1,82 @@
+"""Comprehensive unit tests for RepoPulse scanner, PR reviewer, reporters, and CLI."""
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+
+from repopulse.cli import main as cli_main  # noqa: E402
+from repopulse.pr_review import COMMENT_MARKER, analyze_diff_text, render_pr_markdown  # noqa: E402
+from repopulse.reporters import render_badge_svg, render_html, render_json, render_markdown  # noqa: E402
+from repopulse.scanner import scan_repository  # noqa: E402
+
+
+class TestRepoPulse(unittest.TestCase):
+    def test_scan_healthy_repo_gets_high_grade(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "README.md").write_text("# Demo\n", encoding="utf-8")
+            (root / "LICENSE").write_text("MIT", encoding="utf-8")
+            (root / "CONTRIBUTING.md").write_text("# Contribute", encoding="utf-8")
+            (root / ".github" / "workflows").mkdir(parents=True)
+            (root / ".github" / "workflows" / "ci.yml").write_text("name: CI\n", encoding="utf-8")
+            (root / ".github" / "ISSUE_TEMPLATE").mkdir(parents=True)
+            (root / ".github" / "ISSUE_TEMPLATE" / "bug.yml").write_text("name: Bug\n", encoding="utf-8")
+            (root / ".github" / "PULL_REQUEST_TEMPLATE.md").write_text("## PR\n", encoding="utf-8")
+            (root / "src").mkdir()
+            (root / "src" / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n", encoding="utf-8")
+            (root / "tests").mkdir()
+            (root / "tests" / "test_app.py").write_text("def test_add():\n    assert True\n", encoding="utf-8")
+
+            report = scan_repository(root)
+            self.assertEqual(report.overall_score, 100)
+            self.assertEqual(report.grade, "A+")
+            self.assertEqual(report.findings, [])
+
+    def test_scan_detects_secret_and_lowers_security_score(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "app.py").write_text('API_KEY = "AIzaSyD-12345678901234567890123456789012345"\n', encoding="utf-8")
+            report = scan_repository(root)
+            self.assertLess(report.pillar_scores["Security"], 100)
+            self.assertTrue(any(f.severity == "HIGH" and f.category == "Security" for f in report.findings))
+
+    def test_pr_diff_analysis_and_markdown(self) -> None:
+        diff = """diff --git a/src/main.ts b/src/main.ts
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -1,0 +1,2 @@
++console.log("hello");
++// TODO: clean up
+"""
+        pr = analyze_diff_text(diff)
+        self.assertEqual(pr.size_label, "XS")
+        self.assertEqual(pr.risk_level, "LOW")
+        md = render_pr_markdown(pr, "main", "feat/demo")
+        self.assertIn(COMMENT_MARKER, md)
+        self.assertIn("`Source` (1)", md)
+
+    def test_reporters_and_cli_outputs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "README.md").write_text("# App", encoding="utf-8")
+            report = scan_repository(root)
+            self.assertIn("RepoPulse", render_markdown(report))
+            parsed = json.loads(render_json(report))
+            self.assertEqual(parsed["repo_name"], root.name)
+            self.assertIn("<svg", render_badge_svg(report))
+            self.assertIn("<!doctype html>", render_html(report).lower())
+
+            out_html = root / "report.html"
+            out_badge = root / "badge.svg"
+            rc = cli_main(["audit", str(root), "--format", "html", "--output", str(out_html), "--badge", str(out_badge)])
+            self.assertEqual(rc, 0)
+            self.assertTrue(out_html.is_file())
+            self.assertTrue(out_badge.is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

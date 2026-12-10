@@ -1,0 +1,43 @@
+name: "RepoPulse — Health Audit & PR Review"
+description: "Audit repository health, security, hygiene, and post automated PR review comments with zero dependencies."
+author: "Amirhosein Mirzanejad"
+
+inputs:
+  mode:
+    description: "Run mode: 'audit' or 'pr'"
+    required: false
+    default: "audit"
+  fail-under:
+    description: "Minimum health score (0-100) for audit mode"
+    required: false
+    default: "0"
+  post-comment:
+    description: "Post sticky PR review comment in 'pr' mode"
+    required: false
+    default: "true"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Run RepoPulse
+      shell: bash
+      env:
+        PYTHONPATH: "${{ github.action_path }}/src"
+      run: |
+        if [ "${{ inputs.mode }}" = "pr" ]; then
+          python3 -m repopulse.cli pr \
+            --base "origin/${{ github.base_ref }}" \
+            --head "${{ github.sha }}" \
+            ${{ inputs.post-comment == 'true' && '--post-comment' || '' }}
+        else
+          python3 -m repopulse.cli audit . \
+            --format html \
+            --output repopulse-report.html \
+            --badge repopulse-badge.svg \
+            --fail-under "${{ inputs.fail-under }}"
+        fi

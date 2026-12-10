@@ -1,0 +1,146 @@
+"""Reporters for RepoPulse: Markdown, JSON, SVG Health Badge, and Interactive HTML Dashboard."""
+
+from __future__ import annotations
+
+import html
+import json
+from dataclasses import asdict
+
+from .scanner import AuditReport
+
+
+def grade_color(score: int) -> str:
+    if score >= 90:
+        return "#22C55E"
+    if score >= 80:
+        return "#38BDF8"
+    if score >= 70:
+        return "#F59E0B"
+    return "#EF4444"
+
+
+def render_markdown(report: AuditReport) -> str:
+    pillars = "\n".join(
+        f"| **{name}** | **{score}/100** |"
+        for name, score in report.pillar_scores.items()
+    )
+    findings_lines = (
+        "\n".join(
+            f"- **[{f.severity}]** `{f.category}` (`{f.file}`): {f.message}"
+            for f in report.findings[:25]
+        )
+        if report.findings
+        else "- ✅ Zero issues detected! Repository is in top shape."
+    )
+    langs = ", ".join(f"`{k}` ({v})" for k, v in sorted(report.languages.items(), key=lambda x: -x[1])) or "None"
+    return "\n".join(
+        [
+            f"# 🩺 RepoPulse Audit Report — `{report.repo_name}`",
+            "",
+            f"**Overall Health Score:** **{report.overall_score}/100** (Grade **{report.grade}**)",
+            f"**Files:** `{report.total_files}` • **LOC:** `{report.total_loc}` • **Tests:** `{report.test_files}` • **Workflows:** `{report.workflow_files}`",
+            f"**Languages:** {langs}",
+            "",
+            "## Pillar Breakdown",
+            "| Pillar | Score |",
+            "| :--- | :---: |",
+            pillars,
+            "",
+            "## Findings",
+            findings_lines,
+            "",
+        ]
+    )
+
+
+def render_json(report: AuditReport) -> str:
+    return json.dumps(asdict(report), indent=2, ensure_ascii=False) + "\n"
+
+
+def render_badge_svg(report: AuditReport) -> str:
+    color = grade_color(report.overall_score)
+    label = "RepoPulse"
+    value = f"{report.grade} ({report.overall_score}/100)"
+    lw, vw = 76, 92
+    total_w = lw + vw
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{total_w}" height="22" role="img" aria-label="{label}: {value}">'
+        f'<linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#bbb" stop-opacity=".1"/><stop offset="1" stop-opacity=".1"/></linearGradient>'
+        f'<clipPath id="r"><rect width="{total_w}" height="22" rx="4" fill="#fff"/></clipPath>'
+        f'<g clip-path="url(#r)">'
+        f'<rect width="{lw}" height="22" fill="#0F294A"/>'
+        f'<rect x="{lw}" width="{vw}" height="22" fill="{color}"/>'
+        f'<rect width="{total_w}" height="22" fill="url(#s)"/>'
+        f'</g>'
+        f'<g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11" font-weight="700">'
+        f'<text x="{lw / 2}" y="15">{label}</text>'
+        f'<text x="{lw + vw / 2}" y="15" fill="#081428">{html.escape(value)}</text>'
+        f'</g></svg>'
+    )
+
+
+def render_html(report: AuditReport) -> str:
+    color = grade_color(report.overall_score)
+    circ = 2 * 3.14159 * 52
+    dash = (report.overall_score / 100) * circ
+
+    pillar_cards = "\n".join(
+        f'''<div class="pillar">
+          <div class="p-head"><span>{html.escape(name)}</span><b>{score}/100</b></div>
+          <div class="bar"><div class="fill" style="width:{score}%;background:{grade_color(score)}"></div></div>
+        </div>'''
+        for name, score in report.pillar_scores.items()
+    )
+
+    rows = "\n".join(
+        f'<tr><td><span class="sev {f.severity.lower()}">{f.severity}</span></td><td>{html.escape(f.category)}</td><td><code>{html.escape(f.file)}</code></td><td>{html.escape(f.message)}</td></tr>'
+        for f in report.findings
+    ) or '<tr><td colspan="4" style="text-align:center;color:#34d399;">✅ Zero issues found!</td></tr>'
+
+    return f'''<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RepoPulse Report — {html.escape(report.repo_name)}</title>
+  <style>
+    body {{ margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:#050D1A; color:#F8FAFC; }}
+    .wrap {{ max-width:1020px; margin:0 auto; padding:32px 20px; }}
+    .hero {{ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:24px; background:linear-gradient(135deg,#081428,#0F294A); border:1px solid #1E3A8A; border-radius:20px; padding:28px; }}
+    .meta {{ color:#94A3B8; font-size:0.95rem; margin-top:6px; }}
+    .pillars {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:14px; margin:22px 0; }}
+    .pillar {{ background:#0B1C36; border:1px solid #1E3A8A; border-radius:14px; padding:16px; }}
+    .p-head {{ display:flex; justify-content:space-between; margin-bottom:10px; font-size:0.9rem; }}
+    .bar {{ height:8px; border-radius:999px; background:#1E293B; overflow:hidden; }}
+    .fill {{ height:100%; border-radius:999px; }}
+    table {{ width:100%; border-collapse:collapse; background:#0B1C36; border:1px solid #1E3A8A; border-radius:14px; overflow:hidden; }}
+    th, td {{ padding:12px 14px; border-bottom:1px solid #1E3A8A; text-align:left; font-size:0.88rem; }}
+    th {{ background:#0F294A; color:#94A3B8; font-size:0.78rem; text-transform:uppercase; }}
+    .sev {{ padding:3px 8px; border-radius:999px; font-size:0.75rem; font-weight:700; }}
+    .sev.high {{ background:rgba(239,68,68,.2); color:#F87171; }}
+    .sev.medium {{ background:rgba(245,158,11,.2); color:#FBBF24; }}
+    .sev.low {{ background:rgba(56,189,248,.2); color:#38BDF8; }}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <div>
+        <h1 style="margin:0;">🩺 RepoPulse — {html.escape(report.repo_name)}</h1>
+        <p class="meta">{report.total_files} files • {report.total_loc} lines of code • {report.test_files} test files • {report.workflow_files} CI workflows</p>
+      </div>
+      <svg width="130" height="130" viewBox="0 0 130 130">
+        <circle cx="65" cy="65" r="52" stroke="#1E293B" stroke-width="10" fill="none"/>
+        <circle cx="65" cy="65" r="52" stroke="{color}" stroke-width="10" fill="none" stroke-dasharray="{dash:.1f} {circ:.1f}" stroke-linecap="round" transform="rotate(-90 65 65)"/>
+        <text x="65" y="62" text-anchor="middle" fill="#F8FAFC" font-size="26" font-weight="800">{report.grade}</text>
+        <text x="65" y="84" text-anchor="middle" fill="#94A3B8" font-size="13">{report.overall_score}/100</text>
+      </svg>
+    </div>
+    <div class="pillars">{pillar_cards}</div>
+    <table>
+      <thead><tr><th>Severity</th><th>Category</th><th>File</th><th>Details</th></tr></thead>
+      <tbody>{rows}</tbody>
+    </table>
+  </div>
+</body>
+</html>'''

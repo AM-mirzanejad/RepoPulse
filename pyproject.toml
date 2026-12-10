@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "repopulse"
+version = "1.0.0"
+description = "Zero-dependency GitHub Repository Health, Security, Hygiene Auditor & PR Review Assistant"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [
+  { name = "Amirhosein Mirzanejad", email = "AM.mirzanejad@gmail.com" }
+]
+keywords = ["github", "code-quality", "security", "pr-review", "cli", "github-actions"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Topic :: Software Development :: Quality Assurance",
+]
+
+[project.scripts]
+repopulse = "repopulse.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
