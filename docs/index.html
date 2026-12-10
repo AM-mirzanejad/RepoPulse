@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RepoPulse — Live GitHub Repository Health Auditor</title>
+    <style>
+      :root {
+        --bg: #050d1a;
+        --card: #0b1c36;
+        --border: #1e3a8a;
+        --text: #f8fafc;
+        --muted: #94a3b8;
+        --accent: #38bdf8;
+        --accent-strong: #0ea5e9;
+        --green: #22c55e;
+        --amber: #f59e0b;
+        --red: #ef4444;
+      }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: radial-gradient(circle at top right, #0f294a 0%, var(--bg) 55%);
+        color: var(--text);
+        min-height: 100vh;
+        line-height: 1.6;
+      }
+      .wrap { max-width: 980px; margin: 0 auto; padding: 32px 20px 64px; }
+      .hero {
+        background: linear-gradient(135deg, #081428, #0f294a);
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        padding: 28px;
+        margin-bottom: 24px;
+      }
+      h1 { font-size: 1.85rem; font-weight: 800; }
+      .sub { color: var(--muted); margin-top: 6px; font-size: 0.95rem; }
+      .search-bar { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+      input {
+        flex: 1 1 280px;
+        background: #061021;
+        border: 1px solid var(--border);
+        color: var(--text);
+        padding: 12px 16px;
+        border-radius: 12px;
+        font-size: 0.95rem;
+        outline: none;
+      }
+      input:focus { border-color: var(--accent); }
+      button {
+        background: var(--accent-strong);
+        color: #04101e;
+        border: none;
+        padding: 12px 20px;
+        border-radius: 12px;
+        font-weight: 800;
+        font-size: 0.92rem;
+        cursor: pointer;
+      }
+      button:hover { filter: brightness(1.1); }
+      .examples { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; font-size: 0.8rem; color: var(--muted); }
+      .chip {
+        background: rgba(56, 189, 248, 0.12);
+        color: var(--accent);
+        padding: 4px 10px;
+        border-radius: 999px;
+        cursor: pointer;
+        border: 1px solid rgba(56, 189, 248, 0.25);
+      }
+      .result { display: none; gap: 20px; flex-direction: column; }
+      .summary-card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        padding: 24px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+      }
+      .pillars { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
+      .pillar {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 16px;
+      }
+      .p-head { display: flex; justify-content: space-between; margin-bottom: 10px; font-size: 0.9rem; }
+      .bar { height: 8px; border-radius: 999px; background: #1e293b; overflow: hidden; }
+      .fill { height: 100%; border-radius: 999px; transition: width 0.5s ease; }
+      .findings {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 20px;
+      }
+      .findings li { margin-left: 18px; margin-top: 8px; color: #cbd5e1; font-size: 0.9rem; }
+      .err { color: #f87171; margin-top: 12px; font-size: 0.9rem; display: none; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="hero">
+        <h1>🩺 RepoPulse — Live GitHub Repository Auditor</h1>
+        <p class="sub">Inspect any public GitHub repository for Docs, Community Readiness, Tests &amp; CI, and Security Hygiene directly in your browser.</p>
+        <div class="search-bar">
+          <input id="repoInput" type="text" value="AM-mirzanejad/RepoPulse" placeholder="owner/repo or https://github.com/owner/repo" />
+          <button id="auditBtn" onclick="runAudit()">Audit Repository</button>
+        </div>
+        <div class="examples">
+          <span>Try:</span>
+          <span class="chip" onclick="setRepo('AM-mirzanejad/RepoPulse')">AM-mirzanejad/RepoPulse</span>
+          <span class="chip" onclick="setRepo('AM-mirzanejad/university-of-tehran-thesis-generator')">Tehran Thesis</span>
+          <span class="chip" onclick="setRepo('AM-mirzanejad/ai-research-radar')">AI Research Radar</span>
+        </div>
+        <p class="err" id="errBox"></p>
+      </div>
+
+      <div class="result" id="result">
+        <div class="summary-card">
+          <div>
+            <h2 id="repoTitle">—</h2>
+            <p class="sub" id="repoMeta">—</p>
+            <div style="margin-top:12px;" id="badgePreview"></div>
+          </div>
+          <svg width="130" height="130" viewBox="0 0 130 130">
+            <circle cx="65" cy="65" r="52" stroke="#1E293B" stroke-width="10" fill="none" />
+            <circle id="gaugeArc" cx="65" cy="65" r="52" stroke="#22C55E" stroke-width="10" fill="none" stroke-linecap="round" transform="rotate(-90 65 65)" />
+            <text id="gradeText" x="65" y="62" text-anchor="middle" fill="#F8FAFC" font-size="26" font-weight="800">A+</text>
+            <text id="scoreText" x="65" y="84" text-anchor="middle" fill="#94A3B8" font-size="13">100/100</text>
+          </svg>
+        </div>
+
+        <div class="pillars" id="pillars"></div>
+
+        <div class="findings">
+          <h3>Findings &amp; Recommendations</h3>
+          <ul id="findingsList"></ul>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      function setRepo(slug) {
+        document.getElementById('repoInput').value = slug;
+        runAudit();
+      }
+
+      function parseSlug(raw) {
+        return raw.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\/+$/, '').split('/').slice(0, 2).join('/');
+      }
+
+      function colorFor(score) {
+        if (score >= 90) return '#22C55E';
+        if (score >= 80) return '#38BDF8';
+        if (score >= 70) return '#F59E0B';
+        return '#EF4444';
+      }
+
+      function gradeFor(score) {
+        if (score >= 95) return 'A+';
+        if (score >= 90) return 'A';
+        if (score >= 80) return 'B';
+        if (score >= 70) return 'C';
+        if (score >= 60) return 'D';
+        return 'F';
+      }
+
+      async function runAudit() {
+        const err = document.getElementById('errBox');
+        err.style.display = 'none';
+        const slug = parseSlug(document.getElementById('repoInput').value);
+        if (!slug.includes('/')) {
+          err.textContent = 'Please enter a valid owner/repo slug.';
+          err.style.display = 'block';
+          return;
+        }
+
+        try {
+          const repoRes = await fetch(`https://api.github.com/repos/${slug}`);
+          if (!repoRes.ok) throw new Error('Repository not found or GitHub API rate-limited.');
+          const repo = await repoRes.json();
+
+          const treeRes = await fetch(`https://api.github.com/repos/${slug}/git/trees/${repo.default_branch}?recursive=1`);
+          const treeJson = treeRes.ok ? await treeRes.json() : { tree: [] };
+          const paths = (treeJson.tree || []).map((t) => t.path.toLowerCase());
+
+          const findings = [];
+          let docs = 0;
+          if (paths.includes('readme.md')) docs += 40; else findings.push('Missing README.md');
+          if (paths.some((p) => p.startsWith('license'))) docs += 20; else findings.push('Missing LICENSE file');
+          if (paths.includes('contributing.md')) docs += 15; else findings.push('Add CONTRIBUTING.md for contributors');
+          if (paths.some((p) => p.startsWith('.github/issue_template/'))) docs += 15; else findings.push('Add Issue templates');
+          if (paths.includes('.github/pull_request_template.md')) docs += 10; else findings.push('Add PULL_REQUEST_TEMPLATE.md');
+
+          const workflows = paths.filter((p) => p.startsWith('.github/workflows/') && (p.endsWith('.yml') || p.endsWith('.yaml'))).length;
+          const tests = paths.filter((p) => p.includes('test') || p.includes('spec')).length;
+          let testsCi = 0;
+          if (workflows > 0) testsCi += 40; else findings.push('No GitHub Actions CI workflows found');
+          if (tests > 0) testsCi += tests >= 3 ? 60 : 45; else findings.push('No automated test files detected');
+
+          const hasSecurityPolicy = paths.includes('security.md') || paths.includes('.github/security.md');
+          const security = hasSecurityPolicy || workflows > 0 ? 95 : 80;
+          const largeCount = (treeJson.tree || []).filter((t) => (t.size || 0) > 800000 && !t.path.match(/\.(pdf|png|jpg|gif|docx)$/i)).length;
+          const hygiene = Math.max(50, 100 - largeCount * 15);
+          if (largeCount > 0) findings.push(`${largeCount} large non-media files (>800 KB) detected`);
+
+          const overall = Math.round(security * 0.35 + testsCi * 0.25 + docs * 0.2 + hygiene * 0.2);
+          const grade = gradeFor(overall);
+          const color = colorFor(overall);
+
+          document.getElementById('repoTitle').textContent = repo.full_name;
+          document.getElementById('repoMeta').textContent = `★ ${repo.stargazers_count} • Forks: ${repo.forks_count} • Language: ${repo.language || 'Mixed'} • ${paths.length} tracked files`;
+
+          const circ = 2 * Math.PI * 52;
+          const arc = document.getElementById('gaugeArc');
+          arc.setAttribute('stroke', color);
+          arc.setAttribute('stroke-dasharray', `${(overall / 100) * circ} ${circ}`);
+          document.getElementById('gradeText').textContent = grade;
+          document.getElementById('scoreText').textContent = `${overall}/100`;
+
+          const pillars = { Security: security, 'Tests & CI': testsCi, 'Docs & Community': docs, Hygiene: hygiene };
+          const pillarsEl = document.getElementById('pillars');
+          pillarsEl.replaceChildren(
+            ...Object.entries(pillars).map(([k, v]) => {
+              const card = document.createElement('div');
+              card.className = 'pillar';
+              const head = document.createElement('div');
+              head.className = 'p-head';
+              const nameEl = document.createElement('span');
+              nameEl.textContent = k;
+              const valEl = document.createElement('b');
+              valEl.textContent = `${v}/100`;
+              head.append(nameEl, valEl);
+              const bar = document.createElement('div');
+              bar.className = 'bar';
+              const fill = document.createElement('div');
+              fill.className = 'fill';
+              fill.style.width = `${v}%`;
+              fill.style.background = colorFor(v);
+              bar.appendChild(fill);
+              card.append(head, bar);
+              return card;
+            }),
+          );
+
+          const listEl = document.getElementById('findingsList');
+          if (findings.length) {
+            listEl.replaceChildren(
+              ...findings.map((f) => {
+                const li = document.createElement('li');
+                li.textContent = f;
+                return li;
+              }),
+            );
+          } else {
+            const ok = document.createElement('li');
+            ok.style.color = '#22C55E';
+            ok.textContent = '✅ All core health & community checks passed!';
+            listEl.replaceChildren(ok);
+          }
+
+          document.getElementById('result').style.display = 'flex';
+        } catch (e) {
+          err.textContent = e.message || 'Failed to audit repository.';
+          err.style.display = 'block';
+        }
+      }
+
+      runAudit();
+    </script>
+  </body>
+</html>
