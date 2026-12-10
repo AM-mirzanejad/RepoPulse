@@ -156,8 +156,8 @@ def scan_repository(root: Path) -> AuditReport:
             lines = text.splitlines()
             report.total_loc += len(lines)
 
-            # Skip self-definition files for pattern scanning
-            if rel.endswith(("scanner.py", "pr_review.py")) or is_test_file(rel):
+            # Skip self-definition files and docs for code-pattern scanning
+            if rel.endswith(("scanner.py", "pr_review.py")) or is_test_file(rel) or ext == ".md":
                 continue
 
             for label, pat in SECRET_PATTERNS:
