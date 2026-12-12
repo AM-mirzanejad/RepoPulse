@@ -7,6 +7,8 @@
     <img src="https://img.shields.io/badge/Dependencies-Zero-10B981?style=for-the-badge" alt="Zero Dependencies" />
     <img src="https://img.shields.io/badge/SARIF-2.1.0-F59E0B?style=for-the-badge&logo=github&logoColor=white" alt="SARIF 2.1.0" />
     <img src="https://img.shields.io/badge/License-MIT-0EA5E9?style=for-the-badge" alt="MIT License" />
+    <img src="https://komarev.com/ghpvc/?username=AM-mirzanejad-RepoPulse&label=Repo+Views&color=0F294A&style=for-the-badge" alt="Repo Views" />
+    <a href="https://github.com/AM-mirzanejad/RepoPulse/graphs/traffic"><img src="https://img.shields.io/badge/Traffic-Insights-10B981?style=for-the-badge&logo=github" alt="Traffic Insights" /></a>
   </p>
 </div>
 
